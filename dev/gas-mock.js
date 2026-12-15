@@ -11,10 +11,15 @@ function luoYmparisto(token) {
   const props = { TOKEN: token };
   const cache = new Map();
   const data = []; // rivit ilman otsikkoriviä
+  const otsikko = [];
 
   const dataSheet = {
     getLastRow: () => data.length + 1,
-    getRange: (rivi, sarake, nr, nc) => ({
+    getRange: (rivi, sarake, nr, nc) => (rivi === 1 ? {
+      getValue: () => (otsikko[sarake - 1] === undefined ? '' : otsikko[sarake - 1]),
+      setValue(v) { otsikko[sarake - 1] = v; return this; },
+      setFontWeight() { return this; }
+    } : {
       getValues: () => {
         const ulos = [];
         for (let i = 0; i < nr; i++) {
@@ -51,7 +56,11 @@ function luoYmparisto(token) {
       })
     },
     Utilities: {
-      formatDate: (d, tz, fmt) => new Intl.DateTimeFormat('sv-SE', { timeZone: tz }).format(d)
+      formatDate: (d, tz, fmt) => new Intl.DateTimeFormat('sv-SE', { timeZone: tz }).format(d),
+      DigestAlgorithm: { MD5: 'md5' },
+      Charset: { UTF_8: 'utf8' },
+      computeDigest: (alg, teksti) => Array.from(require('crypto').createHash(alg).update(teksti, 'utf8').digest()),
+      base64EncodeWebSafe: tavut => Buffer.from(tavut.map(x => x & 255)).toString('base64url')
     },
     ContentService: {
       MimeType: { JSON: 'application/json' },
@@ -64,6 +73,7 @@ function luoYmparisto(token) {
 
   return {
     data,
+    otsikko,
     props,
     get: params => JSON.parse(context.doGet({ parameter: params }).teksti),
     post: obj => JSON.parse(context.doPost({ postData: { contents: typeof obj === 'string' ? obj : JSON.stringify(obj) } }).teksti),
@@ -73,13 +83,14 @@ function luoYmparisto(token) {
 
 /** Satunnainen mutta realistinen testiaineisto. */
 function siemen(env, n, token) {
+  const nimet = ['Anna', 'Mikko', 'Liisa'];
   let s = 12345;
   const rnd = () => (s = (s * 1103515245 + 12345) % 2147483648) / 2147483648;
   for (let i = 0; i < n; i++) {
     const vert = rnd() < 0.13, horis = rnd() < 0.24;
     const kpl = () => [0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4, 6][Math.floor(rnd() * 9)];
     const v = env.post({
-      token, id: 'siemen-' + String(i).padStart(6, '0'), versio: '1.0',
+      token, id: 'siemen-' + String(i).padStart(6, '0'), versio: '1.0', kayttaja: nimet[i % nimet.length],
       ika: Math.floor(5 + rnd() * 85),
       vert_fd_nyt: vert ? 'kyllä' : 'ei', horis_fd_nyt: horis ? 'kyllä' : 'ei',
       vert_fd_aiemmin: rnd() < 0.45 ? 'kyllä' : 'ei', horis_fd_aiemmin: rnd() < 0.5 ? 'kyllä' : 'ei',

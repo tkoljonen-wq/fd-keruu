@@ -32,7 +32,8 @@ Kokonaisuus:
 - **Ei taustapalvelinta.** GitHub Pages tarjoilee staattisen HTML:n, ja Apps Script toimii backendinä.
 - POST lähetetään `Content-Type: text/plain` -otsikolla, jotta selain ei tee CORS-preflightia. Body on JSON-merkkijono.
 - Apps Script palauttaa aina JSONia (`ContentService`).
-- Tietosuoja: kerätään vain päivämäärä (ei kellonaikaa), ikä ja löydökset, ei tunnisteita.
+- Tietosuoja: kerätään vain päivämäärä (ei kellonaikaa), ikä, löydökset ja syöttäjän (käyttäjän) nimi, ei asiakkaan tunnisteita.
+- Monta käyttäjää (versio 1.1): käyttäjä kirjoittaa nimensä sovelluksen ensimmäisellä avauskerralla (tallennetaan localStorageen `fd-keruu-kayttaja`). Nimi lähetetään jokaisen rivin mukana ja tallennetaan Data-välilehden sarakkeeseen L `kayttaja`. Nimen säännöt: alkaa kirjaimella, enintään 40 merkkiä, sallittuja ovat kirjaimet, numerot, välilyönti sekä `.`, `'` ja `-`. Tilastot-välilehdellä valikko "Kaikki käyttäjät" / yksittäinen nimi. Rajapinta `?action=stats&kayttaja=Nimi`, ja vastaus sisältää kentän `kayttajat` (kaikki nimet aakkosjärjestyksessä).
 
 ---
 
