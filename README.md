@@ -3,13 +3,14 @@
 Fiksaatiodisparaation (FD) anonyymi tiedonkeruu ja tilastot. Sovelluksella kartoitetaan, kuinka yleistä FD on eri suunnissa (vertikaalinen, horisontaalinen exo ja eso) ja kuinka suuri osa löydöksistä on uusia.
 
 - **index.html**: asennettava PWA (Android Chrome, standalone), jossa välilehdet **Syöttö** ja **Tilastot**
+- **Monta käyttäjää**: jokainen käyttäjä kirjoittaa ensimmäisellä käyttökerralla oman nimensä. Nimi tallennetaan laitteeseen ja jokaisen rivin sarakkeeseen L `kayttaja`. Tilastoissa voi valita valikosta joko kaikkien käyttäjien yhteiset tilastot tai yhden käyttäjän tilastot. Nimen voi vaihtaa yläpalkin nimimerkistä tai Syöttö-välilehden linkistä *Vaihda käyttäjää*.
 - **Google Sheets + Apps Script** (`apps-script/Code.gs`): tallentaa rivit, laskee tilastot ja rakentaa Sheetsiin omat tilasto- ja ikähakuvälilehdet kaavioineen
 
 Suunnitelma ja päätökset löytyvät tiedostosta [SUUNNITELMA.md](SUUNNITELMA.md).
 
 ## Tietosuoja
 
-Riville tallennetaan vain **päivämäärä** (ei kellonaikaa), ikä ja löydökset. Nimiä, tunnisteita tai vapaata tekstiä ei kerätä. Kellonaika jätetään pois, jotta riviä ei voi yhdistää yksittäiseen käyntiin ajanvarauskalenterin avulla. Tilastorajapinta palauttaa vain koosteita, ei koskaan yksittäisiä rivejä.
+Riville tallennetaan vain **päivämäärä** (ei kellonaikaa), ikä, löydökset ja tiedon syöttäneen **käyttäjän** (mittaajan) nimi. Asiakkaan nimiä, tunnisteita tai vapaata tekstiä ei kerätä. Kellonaika jätetään pois, jotta riviä ei voi yhdistää yksittäiseen käyntiin ajanvarauskalenterin avulla. Tilastorajapinta palauttaa vain koosteita ja käyttäjänimien listan, ei koskaan yksittäisiä rivejä.
 
 Offline-jono säilyttää lähettämättömät rivit puhelimen `localStorage`ssa (avain `fd-keruu-jono`), kunnes ne on lähetetty.
 
@@ -31,6 +32,8 @@ Offline-jono säilyttää lähettämättömät rivit puhelimen `localStorage`ssa
 
 Valikossa on myös *FD-keruu → Itsetesti*. Se ajaa validoinnin hyväksymistapaukset eikä tallenna mitään.
 
+**Päivitys monen käyttäjän versioon:** liitä uusi `Code.gs`, julkaise uusi versio (ks. alla) ja aja *FD-keruu → Alusta taulukko*. Data-välilehdelle tulee sarake L `kayttaja`, ja Ikähaku-välilehdelle tulee käyttäjävalinta (solu B4, tyhjä = kaikki). Ennen päivitystä tallennetuilta riveiltä nimi puuttuu. Ne näkyvät vain kaikkien yhteisissä tilastoissa, ellei sarakkeeseen L kirjoiteta nimeä käsin. Puhelimen offline-jonoon jääneet vanhat rivit saavat lähetyksen yhteydessä laitteen nykyisen käyttäjän nimen.
+
 **Päivitykset:** kun Code.gs muuttuu, valitse *Ota käyttöön → Hallinnoi käyttöönottoja → muokkaa → Versio: Uusi versio*. Näin URL pysyy samana. Jos taulukon asettelu muuttuu, aja *FD-keruu → Rakenna tilastot ja kaaviot uudelleen*. Se ei monista kaavioita, ja Ikähaku-välilehden rajat säilyvät.
 
 ### Asennus puhelimeen (PWA)
@@ -41,7 +44,7 @@ Avaa sivu Androidin Chromessa ja paina sovelluksen **Asenna**-painiketta. Vaihto
 
 Nämä samat määritelmät ovat Code.gs:n alussa, ja niitä käytetään sekä Sheetsissä että lomakkeella.
 
-N on kaikki rivit, joilla on ikä (kaikki tutkitut asiakkaat). Sarakkeet: C `vert_fd_nyt`, D `horis_fd_nyt`, E `vert_fd_aiemmin`, F `horis_fd_aiemmin`, I `horis_suunta`.
+N on kaikki rivit, joilla on ikä (kaikki tutkitut asiakkaat). Kun käyttäjä on valittu, mukana ovat vain hänen rivinsä (`?action=stats&kayttaja=Nimi`). Nimiä verrataan kirjainkoosta välittämättä. Sarakkeet: C `vert_fd_nyt`, D `horis_fd_nyt`, E `vert_fd_aiemmin`, F `horis_fd_aiemmin`, I `horis_suunta`.
 
 | Tunnusluku | Ehto | Osuus kaikista | Osuus löydöksistä |
 |---|---|---|---|

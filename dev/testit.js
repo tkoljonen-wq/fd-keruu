@@ -13,7 +13,7 @@ function testi(nimi, fn) {
 }
 let idLaskuri = 0;
 const rivi = (muutokset) => Object.assign({
-  token: TOKEN, id: 'id-' + String(++idLaskuri).padStart(8, '0'), versio: '1.0', ika: 34,
+  token: TOKEN, id: 'id-' + String(++idLaskuri).padStart(8, '0'), versio: '1.0', ika: 34, kayttaja: 'Testaaja',
   vert_fd_nyt: 'ei', horis_fd_nyt: 'ei', vert_fd_aiemmin: 'ei', horis_fd_aiemmin: 'ei',
   vert_suuruus_pd: '', horis_suuruus_pd: '', horis_suunta: ''
 }, muutokset);
@@ -78,6 +78,16 @@ console.log('\nSyöttö');
     assert.strictEqual(v.rivit, env.data.length);
   });
   testi('Kaavainjektio id-kentässä hylätään', () => assert.ok(!env.post(rivi({ id: '=IMPORTXML("x")' })).ok));
+  testi('Käyttäjänimi tallentuu sarakkeeseen L (välilyönnit siistitään)', () => {
+    const v = env.post(rivi({ kayttaja: '  Anna   Ärjä ' }));
+    assert.ok(v.ok, v.virhe);
+    assert.strictEqual(env.data[v.rivi - 2][11], 'Anna Ärjä');
+    assert.strictEqual(env.otsikko[11], 'kayttaja', 'otsikko L1 lisätään automaattisesti');
+  });
+  ['', '   ', null, '=IMPORTXML("x")', '+123', '-Anna', 'x'.repeat(41), 'Anna<script>'].forEach(k =>
+    testi('Käyttäjänimi ' + JSON.stringify(k) + ' hylätään', () => assert.ok(!env.post(rivi({ kayttaja: k })).ok)));
+  ["O'Brien", 'Anna-Liisa', 'Dr. Ö', 'Mikko 2'].forEach(k =>
+    testi('Käyttäjänimi ' + JSON.stringify(k) + ' hyväksytään', () => assert.ok(env.post(rivi({ kayttaja: k })).ok)));
 }
 
 console.log('\nTilastot');
@@ -153,7 +163,7 @@ console.log('\nTilastot');
   testi('Ikähaku 25–45: n 6 (rajat mukaan lukevia), vert 33,3 %, exo 33,3 %, eso 16,7 %', () => {
     const r = env.get({ action: 'stats', token: TOKEN, ika_min: '25', ika_max: '45' });
     assert.deepStrictEqual([r.n, r.vert.pct, r.exo.pct, r.eso.pct], [6, 33.3, 33.3, 16.7]);
-    assert.deepStrictEqual(r.rajaus, { ika_min: 25, ika_max: 45 });
+    assert.deepStrictEqual(r.rajaus, { ika_min: 25, ika_max: 45, kayttaja: null });
     assert.deepStrictEqual(r.ikaryhmat.map(g => g.osuu), [false, true, true, false]);
   });
   testi('Ikähaku vain alarajalla (60) → n 5', () => assert.strictEqual(env.get({ action: 'stats', token: TOKEN, ika_min: '60' }).n, 5));
@@ -172,6 +182,50 @@ console.log('\nTilastot');
   testi('Tilastovastaus ei sisällä raakadataa (id:t)', () => {
     const teksti = JSON.stringify(env.get({ action: 'stats', token: TOKEN }));
     assert.ok(!/id-0000/.test(teksti));
+  });
+}
+
+console.log('\nMonta käyttäjää');
+{
+  const env = luoYmparisto(TOKEN);
+  // Anna: 3 riviä (1 vert), Mikko: 2 riviä (1 exo), vanha rivi ilman nimeä: 1.
+  env.post(rivi({ kayttaja: 'Anna', ika: 30, vert_fd_nyt: 'kyllä', vert_suuruus_pd: '1' }));
+  env.post(rivi({ kayttaja: 'anna', ika: 50 }));
+  env.post(rivi({ kayttaja: 'Anna', ika: 70 }));
+  env.post(rivi({ kayttaja: 'Mikko', ika: 25, horis_fd_nyt: 'kyllä', horis_suuruus_pd: '2', horis_suunta: 'exo' }));
+  env.post(rivi({ kayttaja: 'Mikko', ika: 40 }));
+  env.data.push(['2025-01-01', 33, 'ei', 'ei', 'ei', 'ei', '', '', '', 'vanha-00000001', '1.0']);
+
+  testi('Kaikki käyttäjät: n = 6 (myös nimetön vanha rivi)', () => {
+    const s = env.get({ action: 'stats', token: TOKEN });
+    assert.strictEqual(s.n, 6);
+    assert.strictEqual(s.rajaus.kayttaja, null);
+  });
+  testi('Käyttäjälista: aakkosjärjestys, yksi kirjoitusasu/nimi, ei tyhjää', () =>
+    assert.deepStrictEqual(env.get({ action: 'stats', token: TOKEN }).kayttajat, ['Anna', 'Mikko']));
+  testi('Anna: n = 3, vert 1 (33,3 %), kirjainkoolla ei väliä', () => {
+    const s = env.get({ action: 'stats', token: TOKEN, kayttaja: 'ANNA ' });
+    assert.deepStrictEqual([s.n, s.vert.n, s.vert.pct, s.exo.n], [3, 1, 33.3, 0]);
+    assert.strictEqual(s.rajaus.kayttaja, 'Anna');
+    assert.deepStrictEqual(s.kayttajat, ['Anna', 'Mikko'], 'lista sisältää aina kaikki käyttäjät');
+  });
+  testi('Mikko: n = 2, exo 1 (50 %)', () => {
+    const s = env.get({ action: 'stats', token: TOKEN, kayttaja: 'Mikko' });
+    assert.deepStrictEqual([s.n, s.exo.n, s.exo.pct, s.vert.n], [2, 1, 50, 0]);
+  });
+  testi('Käyttäjä + ikärajaus yhdessä: Anna 40–80 → n = 2', () =>
+    assert.strictEqual(env.get({ action: 'stats', token: TOKEN, kayttaja: 'Anna', ika_min: '40', ika_max: '80' }).n, 2));
+  testi('Tuntematon käyttäjä → n = 0 ilman virhettä', () => {
+    const s = env.get({ action: 'stats', token: TOKEN, kayttaja: 'Eero' });
+    assert.ok(s.ok);
+    assert.strictEqual(s.n, 0);
+  });
+  testi('Virheellinen käyttäjäparametri → virhe', () =>
+    assert.ok(!env.get({ action: 'stats', token: TOKEN, kayttaja: '=1+1' }).ok));
+  testi('Välimuisti erottaa käyttäjät', () => {
+    assert.strictEqual(env.get({ action: 'stats', token: TOKEN, kayttaja: 'Anna' }).n, 3);
+    assert.strictEqual(env.get({ action: 'stats', token: TOKEN, kayttaja: 'Mikko' }).n, 2);
+    assert.strictEqual(env.get({ action: 'stats', token: TOKEN }).n, 6);
   });
 }
 

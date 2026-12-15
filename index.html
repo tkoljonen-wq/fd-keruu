@@ -57,6 +57,10 @@
     white-space: nowrap;
   }
   .merkki.jono { background: #ffb000; color: #2b1d00; font-weight: 600; border: 0; }
+  .merkki.kayttaja {
+    border: 0; color: #fff; font-weight: 600; max-width: 42vw; overflow: hidden; text-overflow: ellipsis;
+    min-height: 32px; display: inline-flex; align-items: center; gap: 4px;
+  }
   .asenna {
     border: 1px solid rgba(255,255,255,.7); background: transparent; color: #fff;
     border-radius: 999px; padding: 6px 14px; min-height: 36px; font-weight: 600;
@@ -136,6 +140,16 @@
   .haku .painikkeet { display: flex; gap: 6px; flex: 0 0 auto; }
   .haku .painikkeet .painike { min-height: 46px; padding: 8px 14px; }
   .haku .painikkeet .tyhjenna { min-width: 46px; padding: 8px; font-size: 1.1rem; }
+  .haku .kayttajarivi { margin: 0 0 10px; }
+  select {
+    width: 100%; min-height: 46px; padding: 8px 12px; font: inherit; font-size: 1.05rem; color: inherit;
+    border: 1px solid var(--raja); border-radius: 10px; background: #fff;
+  }
+  select:focus { outline: 3px solid #ffb000; outline-offset: 1px; border-color: var(--teema); }
+  .nimikortti h2 { margin: 0 0 4px; font-size: 1.15rem; }
+  .nimikortti p { margin: 0 0 12px; color: var(--heikko); }
+  .nimikortti .painikkeet { display: flex; gap: 8px; margin-top: 12px; }
+  .nimikortti .painikkeet .painike { flex: 1; }
   .pikat { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
   .pikat button {
     min-height: 44px; min-width: 44px; padding: 6px 10px; border-radius: 999px; font-size: .95rem;
@@ -200,6 +214,7 @@
 <header>
   <div class="ylarivi">
     <h1>FD-keruu</h1>
+    <button type="button" class="merkki kayttaja" id="kayttaja-merkki" hidden title="Vaihda käyttäjää"></button>
     <button type="button" class="merkki jono" id="jono-merkki" hidden title="Lähettämättömät rivit"></button>
     <span class="merkki" id="offline-merkki" hidden>Ei yhteyttä</span>
     <button type="button" class="asenna" id="asenna" hidden>Asenna</button>
@@ -213,6 +228,17 @@
 <main>
   <!-- ============================ SYÖTTÖ ============================ -->
   <section id="syotto" role="tabpanel" aria-labelledby="tab-syotto">
+    <form id="nimilomake" class="kortti nimikortti" novalidate autocomplete="off" hidden>
+      <h2 id="nimi-otsikko">Kuka syöttää?</h2>
+      <p>Kirjoita oma nimesi. Nimi tallennetaan tähän laitteeseen ja jokaisen tallentamasi rivin yhteyteen, jotta voit tarkastella omaa tilastoasi.</p>
+      <label class="nimio" for="kayttaja-nimi">Nimesi</label>
+      <input id="kayttaja-nimi" type="text" maxlength="40" autocomplete="name" autocapitalize="words" enterkeyhint="done" aria-describedby="kayttaja-virhe">
+      <div class="virhe" id="kayttaja-virhe"></div>
+      <div class="painikkeet">
+        <button type="button" class="painike" id="nimi-peruuta" hidden>Peruuta</button>
+        <button type="submit" class="painike ensisijainen">Jatka</button>
+      </div>
+    </form>
     <form id="lomake" novalidate autocomplete="off">
       <div class="kortti">
         <div class="kentta" style="margin-top:0">
@@ -286,6 +312,7 @@
       <div id="lomake-ilmoitus" class="ilmoitus" role="status" aria-live="polite" hidden></div>
       <div class="alarivi">
         <span>Tällä istunnolla tallennettu: <strong id="istunto">0</strong></span>
+        <button type="button" class="linkkinappi" id="vaihda-kayttaja">Vaihda käyttäjää</button>
         <button type="button" class="linkkinappi" id="laheta-jono" hidden>Lähetä jono nyt</button>
       </div>
     </form>
@@ -295,6 +322,12 @@
   <section id="tilastot" role="tabpanel" aria-labelledby="tab-tilastot" hidden>
     <div class="kortti haku">
       <form id="hakulomake" novalidate autocomplete="off">
+        <div class="kentta kayttajarivi">
+          <label class="nimio" for="kayttaja-valinta">Käyttäjä</label>
+          <select id="kayttaja-valinta">
+            <option value="">Kaikki käyttäjät</option>
+          </select>
+        </div>
         <div class="rivi">
           <div class="kentta">
             <label class="nimio" for="ika-min">Ikä alkaen</label>
@@ -331,7 +364,7 @@
 
     <div id="tilasto-sisalto" hidden>
       <div class="rajaus" id="rajaus" hidden></div>
-      <div class="kortti tyhja" id="ei-asiakkaita" hidden>Ei asiakkaita valitulla ikävälillä</div>
+      <div class="kortti tyhja" id="ei-asiakkaita" hidden>Ei asiakkaita valitulla rajauksella</div>
       <div id="tilasto-tulokset">
         <div class="kortit" id="kortit"></div>
         <div class="kortti kaavio">
@@ -383,11 +416,11 @@
 const CONFIG = {
   WEB_APP_URL: "https://script.google.com/macros/s/AKfycbygxw_nIxI12hmIqgfrBVGi28YN5-3ZA_7JOnVCsCXO-Lxdo8Ff3nDWeW1H4PPGQRSAGg/exec",
   TOKEN: "sxtg3l5yC-dQwsZqZsqV8qDc",
-  VERSIO: "1.0",
+  VERSIO: "1.1",
   TILASTOT_PAIVITYS_S: 60
 };
 
-const AVAIN = { jono: 'fd-keruu-jono', istunto: 'fd-keruu-istunto', stats: 'fd-keruu-stats-' };
+const AVAIN = { jono: 'fd-keruu-jono', istunto: 'fd-keruu-istunto', stats: 'fd-keruu-stats-', kayttaja: 'fd-keruu-kayttaja' };
 const $ = (s, juuri) => (juuri || document).querySelector(s);
 const $$ = (s, juuri) => Array.from((juuri || document).querySelectorAll(s));
 const NF1 = new Intl.NumberFormat('fi-FI', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
@@ -399,15 +432,17 @@ const urlAsetettu = () => /^https:\/\/script\.google\.com\/.+\/exec$/.test(CONFI
   || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\//.test(CONFIG.WEB_APP_URL);
 
 /* ====================================================================
-   Välilehdet ja URL-hash (#syotto, #tilastot?ika_min=25&ika_max=45)
+   Välilehdet ja URL-hash (#syotto, #tilastot?ika_min=25&ika_max=45&kayttaja=Anna)
    ==================================================================== */
-const tila = { valilehti: 'syotto', rajaus: { min: null, max: null }, ladattu: false, data: null, pyynto: 0, ajastin: null };
+const tila = { valilehti: 'syotto', rajaus: { min: null, max: null, kayttaja: null }, ladattu: false, data: null, pyynto: 0, ajastin: null };
 
 function lueHash() {
   const [nimi, kysely] = location.hash.replace(/^#/, '').split('?');
   const p = new URLSearchParams(kysely || '');
   const luku = s => (s !== null && /^\d+$/.test(s)) ? Number(s) : null;
-  return { valilehti: nimi === 'tilastot' ? 'tilastot' : 'syotto', min: luku(p.get('ika_min')), max: luku(p.get('ika_max')) };
+  const k = normNimi(p.get('kayttaja') || '');
+  return { valilehti: nimi === 'tilastot' ? 'tilastot' : 'syotto', min: luku(p.get('ika_min')), max: luku(p.get('ika_max')),
+    kayttaja: RE_NIMI.test(k) ? k : null };
 }
 
 function kirjoitaHash() {
@@ -416,6 +451,7 @@ function kirjoitaHash() {
     const p = new URLSearchParams();
     if (tila.rajaus.min !== null) p.set('ika_min', tila.rajaus.min);
     if (tila.rajaus.max !== null) p.set('ika_max', tila.rajaus.max);
+    if (tila.rajaus.kayttaja) p.set('kayttaja', tila.rajaus.kayttaja);
     const q = p.toString();
     if (q) h += '?' + q;
   }
@@ -443,9 +479,65 @@ $('#tab-syotto').addEventListener('click', () => naytaValilehti('syotto'));
 $('#tab-tilastot').addEventListener('click', () => naytaValilehti('tilastot'));
 window.addEventListener('hashchange', () => {
   const h = lueHash();
-  tila.rajaus = { min: h.min, max: h.max };
+  tila.rajaus = { min: h.min, max: h.max, kayttaja: h.kayttaja };
   naytaValilehti(h.valilehti);
 });
+
+/* ====================================================================
+   KÄYTTÄJÄ (nimi tallennetaan laitteeseen ja jokaiselle riville)
+   ==================================================================== */
+const RE_NIMI = /^[\p{L}\p{M}][\p{L}\p{M}0-9 .'-]{0,39}$/u; // sama sääntö kuin palvelimella
+function normNimi(s) { return String(s || '').trim().replace(/\s+/g, ' '); }
+function kayttaja() {
+  const k = normNimi(localStorage.getItem(AVAIN.kayttaja));
+  return RE_NIMI.test(k) ? k : '';
+}
+
+function paivitaKayttajaUI() {
+  const k = kayttaja();
+  const merkki = $('#kayttaja-merkki');
+  merkki.hidden = !k;
+  merkki.textContent = k ? '👤 ' + k : '';
+  merkki.setAttribute('aria-label', k ? 'Käyttäjä ' + k + ', vaihda' : '');
+}
+
+function naytaNimilomake(nayta) {
+  const k = kayttaja();
+  $('#nimilomake').hidden = !nayta;
+  $('#lomake').hidden = nayta;
+  if (!nayta) return;
+  $('#nimi-otsikko').textContent = k ? 'Vaihda käyttäjää' : 'Kuka syöttää?';
+  $('#nimi-peruuta').hidden = !k;
+  $('#kayttaja-nimi').value = k;
+  $('#kayttaja-virhe').textContent = '';
+  $('#kayttaja-nimi').removeAttribute('aria-invalid');
+  $('#lomake-ilmoitus').hidden = true;
+  setTimeout(() => $('#kayttaja-nimi').focus(), 50);
+}
+
+$('#nimilomake').addEventListener('submit', e => {
+  e.preventDefault();
+  const k = normNimi($('#kayttaja-nimi').value);
+  let virhe = '';
+  if (!k) virhe = 'Kirjoita nimesi.';
+  else if (!RE_NIMI.test(k)) virhe = 'Nimen pitää alkaa kirjaimella ja olla enintään 40 merkkiä (kirjaimia, numeroita, välilyönti, . \' -).';
+  if (virhe) {
+    $('#kayttaja-virhe').textContent = virhe;
+    $('#kayttaja-nimi').setAttribute('aria-invalid', 'true');
+    return;
+  }
+  localStorage.setItem(AVAIN.kayttaja, k);
+  paivitaKayttajaUI();
+  naytaNimilomake(false);
+  $('#ika').focus({ preventScroll: true });
+});
+$('#kayttaja-nimi').addEventListener('input', () => {
+  $('#kayttaja-virhe').textContent = '';
+  $('#kayttaja-nimi').removeAttribute('aria-invalid');
+});
+$('#nimi-peruuta').addEventListener('click', () => naytaNimilomake(false));
+$('#vaihda-kayttaja').addEventListener('click', () => naytaNimilomake(true));
+$('#kayttaja-merkki').addEventListener('click', () => { naytaValilehti('syotto'); naytaNimilomake(true); });
 
 /* ====================================================================
    SYÖTTÖ
@@ -509,7 +601,7 @@ function kokoaJaValidoi() {
   };
 
   const data = {
-    token: CONFIG.TOKEN, versio: CONFIG.VERSIO,
+    token: CONFIG.TOKEN, versio: CONFIG.VERSIO, kayttaja: kayttaja(),
     ika: Number(ikaS),
     vert_fd_nyt: arvo('vert_fd_nyt'), horis_fd_nyt: arvo('horis_fd_nyt'),
     vert_fd_aiemmin: arvo('vert_fd_aiemmin'), horis_fd_aiemmin: arvo('horis_fd_aiemmin'),
@@ -584,6 +676,7 @@ lomake.addEventListener('input', e => {
 
 lomake.addEventListener('submit', async e => {
   e.preventDefault();
+  if (!kayttaja()) { naytaNimilomake(true); return; }
   $$('[data-virhe]', lomake).forEach(v => tyhjennaVirhe(v.dataset.virhe));
   const { virheet, data } = kokoaJaValidoi();
   const avaimet = Object.keys(virheet);
@@ -660,6 +753,10 @@ async function lahetaJono() {
     while (lueJono().length) {
       const rivi = lueJono()[0];
       rivi.token = CONFIG.TOKEN; // tokenin vaihto ei jumita vanhaa jonoa
+      if (!rivi.kayttaja) { // ennen monen käyttäjän versiota jonoon jääneet rivit
+        if (!kayttaja()) break;
+        rivi.kayttaja = kayttaja();
+      }
       let v;
       try { v = await lahetaRivi(rivi); } catch (e) { break; } // edelleen offline
       if (v && v.ok) {
@@ -696,6 +793,7 @@ function tallennusOnnistui() {
    TILASTOT
    ==================================================================== */
 function asetaHakukentat() {
+  asetaKayttajaValinta(tila.data ? tila.data.kayttajat : null);
   $('#ika-min').value = tila.rajaus.min === null ? '' : tila.rajaus.min;
   $('#ika-max').value = tila.rajaus.max === null ? '' : tila.rajaus.max;
   $('#haku-virhe').textContent = '';
@@ -706,12 +804,35 @@ function asetaHakukentat() {
   });
 }
 
-function asetaRajaus(min, max) {
-  tila.rajaus = { min, max };
+/** Täyttää käyttäjävalikon palvelimen nimilistalla ja valitsee nykyisen rajauksen. */
+function asetaKayttajaValinta(nimet) {
+  const sel = $('#kayttaja-valinta');
+  const valittu = tila.rajaus.kayttaja || '';
+  if (nimet) {
+    const lista = nimet.slice();
+    if (valittu && !lista.some(n => n.toLowerCase() === valittu.toLowerCase())) lista.push(valittu);
+    const oma = kayttaja();
+    if (oma && !lista.some(n => n.toLowerCase() === oma.toLowerCase())) lista.push(oma);
+    lista.sort((a, b) => a.localeCompare(b, 'fi'));
+    sel.innerHTML = '<option value="">Kaikki käyttäjät</option>' +
+      lista.map(n => `<option value="${esc(n)}">${esc(n)}${oma && n.toLowerCase() === oma.toLowerCase() ? ' (minä)' : ''}</option>`).join('');
+  } else if (valittu && !Array.from(sel.options).some(o => o.value.toLowerCase() === valittu.toLowerCase())) {
+    sel.insertAdjacentHTML('beforeend', `<option value="${esc(valittu)}">${esc(valittu)}</option>`);
+  }
+  const osuma = Array.from(sel.options).find(o => o.value.toLowerCase() === valittu.toLowerCase());
+  sel.value = osuma ? osuma.value : '';
+}
+
+function asetaRajaus(min, max, kayttajaNimi) {
+  tila.rajaus = { min, max, kayttaja: kayttajaNimi === undefined ? tila.rajaus.kayttaja : kayttajaNimi };
   kirjoitaHash();
   asetaHakukentat();
   haeTilastot();
 }
+
+$('#kayttaja-valinta').addEventListener('change', e => {
+  asetaRajaus(tila.rajaus.min, tila.rajaus.max, e.target.value || null);
+});
 
 $('#hakulomake').addEventListener('submit', e => {
   e.preventDefault();
@@ -740,11 +861,12 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && tila.valilehti === 'tilastot') haeTilastot({ hiljainen: true });
 });
 
-const cacheAvain = r => AVAIN.stats + (r.min === null ? '' : r.min) + '_' + (r.max === null ? '' : r.max);
+const cacheAvain = r => AVAIN.stats + (r.min === null ? '' : r.min) + '_' + (r.max === null ? '' : r.max) +
+  '_' + (r.kayttaja || '').toLowerCase();
 
 async function haeTilastot(asetukset) {
   const hiljainen = asetukset && asetukset.hiljainen;
-  const rajaus = { min: tila.rajaus.min, max: tila.rajaus.max };
+  const rajaus = { min: tila.rajaus.min, max: tila.rajaus.max, kayttaja: tila.rajaus.kayttaja };
   const nro = ++tila.pyynto;
   if (!hiljainen) $('#lataa').textContent = 'Haetaan…';
   $('#paivita').disabled = true;
@@ -753,6 +875,7 @@ async function haeTilastot(asetukset) {
     const p = new URLSearchParams({ action: 'stats', token: CONFIG.TOKEN });
     if (rajaus.min !== null) p.set('ika_min', rajaus.min);
     if (rajaus.max !== null) p.set('ika_max', rajaus.max);
+    if (rajaus.kayttaja) p.set('kayttaja', rajaus.kayttaja);
     const ohjain = new AbortController();
     const aikaraja = setTimeout(() => ohjain.abort(), 25000);
     let res;
@@ -784,17 +907,21 @@ async function haeTilastot(asetukset) {
 }
 
 function rajausTeksti(r) {
-  if (r.min !== null && r.max !== null) return 'ikä ' + r.min + '–' + r.max + ' v.';
-  if (r.min !== null) return 'ikä vähintään ' + r.min + ' v.';
-  if (r.max !== null) return 'ikä enintään ' + r.max + ' v.';
-  return null;
+  const osat = [];
+  if (r.kayttaja) osat.push('käyttäjä ' + r.kayttaja);
+  if (r.min !== null && r.max !== null) osat.push('ikä ' + r.min + '–' + r.max + ' v.');
+  else if (r.min !== null) osat.push('ikä vähintään ' + r.min + ' v.');
+  else if (r.max !== null) osat.push('ikä enintään ' + r.max + ' v.');
+  return osat.length ? osat.join(', ') : null;
 }
 
 function piirraTilastot(d, vanha) {
   const sisalto = $('#tilasto-sisalto');
   sisalto.hidden = false;
   $('#tilasto-tulokset').classList.toggle('vanha', vanha);
-  const r = { min: d.rajaus ? d.rajaus.ika_min : null, max: d.rajaus ? d.rajaus.ika_max : null };
+  const r = { min: d.rajaus ? d.rajaus.ika_min : null, max: d.rajaus ? d.rajaus.ika_max : null,
+    kayttaja: d.rajaus ? d.rajaus.kayttaja || null : null };
+  if (d.kayttajat) asetaKayttajaValinta(d.kayttajat);
   const rt = rajausTeksti(r);
   const rajattu = rt !== null;
   $('#rajaus').hidden = !rajattu;
@@ -811,10 +938,11 @@ function piirraTilastot(d, vanha) {
   piirraKortit(d);
   $('#kaavio1').innerHTML = kaavio1(d);
   $('#kaavio2').innerHTML = kaavio2(d);
-  const ryhmat = d.ikaryhmat.filter(g => !rajattu || g.osuu);
+  const ikaRajattu = r.min !== null || r.max !== null;
+  const ryhmat = d.ikaryhmat.filter(g => !ikaRajattu || g.osuu);
   $('#kaavio3-kortti').hidden = ryhmat.length === 0;
   $('#kaavio3').innerHTML = ryhmat.length ? kaavio3(ryhmat) : '';
-  $('#kaavio3-huom').textContent = '% ikäryhmän asiakkaista.' + (rajattu ? ' Vain rajaukseen osuvat ryhmät ja niistä rajaukseen osuvat asiakkaat.' : '');
+  $('#kaavio3-huom').textContent = '% ikäryhmän asiakkaista.' + (ikaRajattu ? ' Vain rajaukseen osuvat ryhmät ja niistä rajaukseen osuvat asiakkaat.' : '');
   $('#ikataulu').innerHTML = ikataulu(ryhmat);
   $('#taulu').innerHTML = taulu(d);
   $('#suuruustaulu').innerHTML = suuruustaulu(d);
@@ -1040,8 +1168,10 @@ if ('serviceWorker' in navigator) {
   paivitaYhteys();
   paivitaAsennus();
   paivitaEhdolliset();
+  paivitaKayttajaUI();
+  if (!kayttaja()) naytaNimilomake(true);
   const h = lueHash();
-  tila.rajaus = { min: h.min, max: h.max };
+  tila.rajaus = { min: h.min, max: h.max, kayttaja: h.kayttaja };
   naytaValilehti(h.valilehti);
   lahetaJono();
 })();

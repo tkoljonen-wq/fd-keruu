@@ -5,9 +5,15 @@
  * laskee tilastot sekä index.html:n Tilastot-välilehdelle (doGet) että
  * Sheetsin Tilastot- ja Ikähaku-välilehdille (kaavat, rakennaTilastot_).
  *
- * TIETOSUOJA: rivillä on vain päivämäärä (ei kellonaikaa), ikä ja löydökset.
- * Ei nimiä, henkilötunnuksia eikä vapaata tekstiä. action=stats palauttaa
- * vain aggregaatteja, ei koskaan yksittäisiä rivejä.
+ * TIETOSUOJA: rivillä on vain päivämäärä (ei kellonaikaa), ikä, löydökset ja
+ * tiedon syöttäneen KÄYTTÄJÄN (mittaajan) nimi. Asiakkaan nimiä,
+ * henkilötunnuksia tai vapaata tekstiä ei kerätä. action=stats palauttaa vain
+ * aggregaatteja ja käyttäjänimien listan, ei koskaan yksittäisiä rivejä.
+ *
+ * MONEN KÄYTTÄJÄN TILASTOT: sarake L kayttaja. action=stats&kayttaja=Nimi
+ * rajaa tilastot yhden käyttäjän riveihin (vertailu ilman kirjainkokoa,
+ * ylimääräiset välilyönnit ohitetaan). Ilman parametria mukana ovat kaikki
+ * rivit, myös vanhat rivit, joilta nimi puuttuu.
  *
  * TILASTOJEN MÄÄRITELMÄT (yksi totuus – sama Sheetsissä ja lomakkeella)
  * ---------------------------------------------------------------------
@@ -40,7 +46,9 @@ const TILASTOT = 'Tilastot';
 const IKAHAKU = 'Ikähaku';
 
 const OTSIKOT = ['aikaleima', 'ika', 'vert_fd_nyt', 'horis_fd_nyt', 'vert_fd_aiemmin',
-  'horis_fd_aiemmin', 'vert_suuruus_pd', 'horis_suuruus_pd', 'horis_suunta', 'id', 'versio'];
+  'horis_fd_aiemmin', 'vert_suuruus_pd', 'horis_suuruus_pd', 'horis_suunta', 'id', 'versio', 'kayttaja'];
+const SARAKE_KAYTTAJA = 12; // L
+const RE_KAYTTAJA = /^[\p{L}\p{M}][\p{L}\p{M}0-9 .'-]{0,39}$/u;
 
 const IKARYHMAT = [
   { ryhma: '<20', ala: 0, yla: 19 },
@@ -85,7 +93,7 @@ function setup() {
   sh.getRange('A2:A').setNumberFormat('yyyy-mm-dd');
   sh.getRange('B2:B').setNumberFormat('0');
   sh.getRange('G2:H').setNumberFormat('0.0##');
-  sh.getRange('J2:K').setNumberFormat('@');
+  sh.getRange('J2:L').setNumberFormat('@');
 
   const lista = arvot => SpreadsheetApp.newDataValidation()
     .requireValueInList(arvot, true).setAllowInvalid(false).build();
@@ -150,6 +158,8 @@ function doPost(e) {
     let rivi, tupla = false;
     try {
       const sh = dataSheet_();
+      const otsikko = sh.getRange(1, SARAKE_KAYTTAJA);
+      if (otsikko.getValue() === '') otsikko.setValue(OTSIKOT[SARAKE_KAYTTAJA - 1]).setFontWeight('bold');
       const viimeinen = sh.getLastRow();
       if (viimeinen > 1) {
         const idt = sh.getRange(2, 10, viimeinen - 1, 1).getValues();
@@ -162,9 +172,9 @@ function doPost(e) {
         const paiva = Utilities.formatDate(new Date(),
           SpreadsheetApp.getActive().getSpreadsheetTimeZone(), 'yyyy-MM-dd');
         const alue = sh.getRange(rivi, 1, 1, OTSIKOT.length);
-        alue.setNumberFormats([['yyyy-mm-dd', '0', '@', '@', '@', '@', '0.0##', '0.0##', '@', '@', '@']]);
+        alue.setNumberFormats([['yyyy-mm-dd', '0', '@', '@', '@', '@', '0.0##', '0.0##', '@', '@', '@', '@']]);
         alue.setValues([[paiva, r.ika, r.vert_fd_nyt, r.horis_fd_nyt, r.vert_fd_aiemmin,
-          r.horis_fd_aiemmin, r.vert_suuruus_pd, r.horis_suuruus_pd, r.horis_suunta, r.id, r.versio]]);
+          r.horis_fd_aiemmin, r.vert_suuruus_pd, r.horis_suuruus_pd, r.horis_suunta, r.id, r.versio, r.kayttaja]]);
         SpreadsheetApp.flush();
         PropertiesService.getScriptProperties().setProperty('STATS_GEN', String(Date.now()));
       }
@@ -190,12 +200,18 @@ function doGet(e) {
       if (min !== null && max !== null && min > max) {
         return json_({ ok: false, virhe: 'Ikä alkaen ei voi olla suurempi kuin ikä asti' });
       }
+      const kayttaja = normKayttaja_(p.kayttaja);
+      if (kayttaja !== '' && !RE_KAYTTAJA.test(kayttaja)) {
+        return json_({ ok: false, virhe: 'Virheellinen käyttäjänimi' });
+      }
       const cache = CacheService.getScriptCache();
       const gen = PropertiesService.getScriptProperties().getProperty('STATS_GEN') || '0';
-      const avain = 'stats_' + gen + '_' + (min === null ? '' : min) + '_' + (max === null ? '' : max);
+      const avain = 'stats_' + gen + '_' + (min === null ? '' : min) + '_' + (max === null ? '' : max) +
+        '_' + (kayttaja ? Utilities.base64EncodeWebSafe(Utilities.computeDigest(
+          Utilities.DigestAlgorithm.MD5, kayttaja.toLowerCase(), Utilities.Charset.UTF_8)) : '');
       const valmis = cache.get(avain);
       if (valmis) return tekstiJson_(valmis);
-      const tulos = JSON.stringify(laskeTilastot_(min, max));
+      const tulos = JSON.stringify(laskeTilastot_(min, max, kayttaja || null));
       cache.put(avain, tulos, CACHE_S);
       return tekstiJson_(tulos);
     }
@@ -247,6 +263,9 @@ function validoi_(d) {
   if (!/^[A-Za-z0-9-]{8,64}$/.test(id)) virheet.push('Virheellinen id');
   const versio = String(d.versio == null ? '' : d.versio).trim();
   if (!/^[A-Za-z0-9._-]{1,20}$/.test(versio)) virheet.push('Virheellinen versio');
+  const kayttaja = normKayttaja_(d.kayttaja);
+  if (kayttaja === '') virheet.push('Käyttäjän nimi puuttuu');
+  else if (!RE_KAYTTAJA.test(kayttaja)) virheet.push('Käyttäjän nimi: enintään 40 merkkiä, alkaa kirjaimella');
 
   return {
     virheet: virheet,
@@ -255,7 +274,7 @@ function validoi_(d) {
       vert_fd_nyt: vertNyt, horis_fd_nyt: horisNyt,
       vert_fd_aiemmin: vertAiemmin, horis_fd_aiemmin: horisAiemmin,
       vert_suuruus_pd: vertPd, horis_suuruus_pd: horisPd, horis_suunta: suunta,
-      id: id, versio: versio
+      id: id, versio: versio, kayttaja: kayttaja
     }
   };
 }
@@ -266,6 +285,11 @@ function parseSuuruus_(x) {
   if (!/^\d+([.,]\d+)?$/.test(s)) return null;
   const n = Number(s.replace(',', '.'));
   return isFinite(n) && n > 0 ? n : null;
+}
+
+/** Käyttäjänimi: reunavälit pois, sisäiset välit yhdeksi. */
+function normKayttaja_(x) {
+  return String(x == null ? '' : x).trim().replace(/\s+/g, ' ');
 }
 
 function norm_(x) {
@@ -289,12 +313,18 @@ function tarkistaToken_(t) {
 // Tilastot (ainoa paikka, jossa lomakkeen tilastot lasketaan)
 // ---------------------------------------------------------------------
 
-function laskeTilastot_(ikaMin, ikaMax) {
+function laskeTilastot_(ikaMin, ikaMax, kayttaja) {
   const sh = SpreadsheetApp.getActive().getSheetByName(DATA);
   const viimeinen = sh ? sh.getLastRow() : 0;
   const arvot = viimeinen > 1 ? sh.getRange(2, 1, viimeinen - 1, OTSIKOT.length).getValues() : [];
   const rivit = [];
+  const kayttajat = new Map(); // pienaakkosavain → ensimmäinen kirjoitusasu
+  const haettava = kayttaja ? normKayttaja_(kayttaja).toLowerCase() : null;
   arvot.forEach(r => {
+    const nimi = normKayttaja_(r[SARAKE_KAYTTAJA - 1]);
+    const avain = nimi.toLowerCase();
+    if (nimi && !kayttajat.has(avain)) kayttajat.set(avain, nimi);
+    if (haettava !== null && avain !== haettava) return;
     const ika = r[1];
     // Vastaa Sheetsin kaavojen ehtoa COUNTIFS(Data!B, ">=0"): vain numeeriset iät.
     if (typeof ika !== 'number' || !isFinite(ika) || ika < 0) return;
@@ -306,7 +336,10 @@ function laskeTilastot_(ikaMin, ikaMax) {
       g: r[6], h: r[7], i: norm_(r[8])
     });
   });
-  return koostaTilastot_(rivit, ikaMin, ikaMax);
+  const out = koostaTilastot_(rivit, ikaMin, ikaMax);
+  out.rajaus.kayttaja = kayttaja ? (kayttajat.get(haettava) || normKayttaja_(kayttaja)) : null;
+  out.kayttajat = Array.from(kayttajat.values()).sort((a, b) => a.localeCompare(b, 'fi'));
+  return out;
 }
 
 /** Puhdas laskenta normalisoiduista riveistä (testattavissa ilman Sheetsiä). */
@@ -391,12 +424,19 @@ function tunnusluvut_(arvot) {
 
 const R_ = {
   B: 'Data!$B$2:$B', C: 'Data!$C$2:$C', D: 'Data!$D$2:$D', E: 'Data!$E$2:$E',
-  F: 'Data!$F$2:$F', G: 'Data!$G$2:$G', H: 'Data!$H$2:$H', I: 'Data!$I$2:$I'
+  F: 'Data!$F$2:$F', G: 'Data!$G$2:$G', H: 'Data!$H$2:$H', I: 'Data!$I$2:$I',
+  L: 'Data!$L$2:$L'
 };
 
-/** Ikäehto COUNTIFS-kaavaan: ala ≤ ikä ≤ yla (lausekkeina). */
-function ikaEhto_(ala, yla) {
-  return R_.B + ',">="&' + ala + ',' + R_.B + ',"<="&' + yla;
+/**
+ * Ikäehto COUNTIFS-kaavaan: ala ≤ ikä ≤ yla (lausekkeina). Jos kayttajaSolu on annettu,
+ * lisätään käyttäjäehto: tyhjä solu = kaikki rivit ("<>" + merkkijono, jota nimissä ei voi olla,
+ * osuu myös tyhjiin soluihin), muuten vain kyseisen käyttäjän rivit (ilman kirjainkokoa).
+ */
+function ikaEhto_(ala, yla, kayttajaSolu) {
+  let e = R_.B + ',">="&' + ala + ',' + R_.B + ',"<="&' + yla;
+  if (kayttajaSolu) e += ',' + R_.L + ',IF(' + kayttajaSolu + '="","<>#kaikki#",' + kayttajaSolu + ')';
+  return e;
 }
 
 function countifs_(ehto, parit) {
@@ -427,9 +467,12 @@ function rakennaTilastot_() {
   // --- Ikähaku (säilytetään käyttäjän syöttämät rajat) ---
   const vanha = ss.getSheetByName(IKAHAKU);
   const vanhatRajat = vanha ? vanha.getRange('B2:B3').getValues() : [[''], ['']];
+  // B4 oli aiemmin varoituskaava; käyttäjänimi säilytetään vain, jos solussa on tavallinen arvo.
+  const vanhaKayttaja = vanha && vanha.getRange('B4').getFormula() === '' &&
+    vanha.getRange('A4').getValue() === 'Käyttäjä' ? vanha.getRange('B4').getValue() : '';
   const h = valmisteleValilehti_(ss, IKAHAKU, 2);
   h.getRange('A1').setValue('FD-keruu – ikähaku').setFontSize(14).setFontWeight('bold');
-  h.getRange('A2:A3').setValues([['Ikä alkaen'], ['Ikä asti']]).setFontWeight('bold');
+  h.getRange('A2:A4').setValues([['Ikä alkaen'], ['Ikä asti'], ['Käyttäjä']]).setFontWeight('bold');
   const syotto = h.getRange('B2:B3');
   syotto.setValues(vanhatRajat).setBackground('#fff3c4').setNumberFormat('0');
   // Ei kaavapohjaista sääntöä: sen syntaksi riippuu taulukon aluekohtaisesta asetuksesta (fi: puolipisteet).
@@ -437,18 +480,25 @@ function rakennaTilastot_() {
     .requireNumberGreaterThanOrEqualTo(0)
     .setAllowInvalid(false).setHelpText('Kokonaisluku 0 tai suurempi. Tyhjä = ei rajaa.').build());
   h.getRange('C2').setValue('← tyhjä = ei rajaa').setFontColor('#666666');
-  h.getRange('B4').setFormula(kaava_('=IF(OR(AND($B$2<>"",$B$2<>INT($B$2)),AND($B$3<>"",$B$3<>INT($B$3))),' +
+  h.getRange('B4').setValue(vanhaKayttaja).setBackground('#fff3c4').setNumberFormat('@')
+    .setDataValidation(SpreadsheetApp.newDataValidation()
+      .requireValueInRange(ss.getSheetByName(DATA).getRange('L2:L'), true)
+      .setAllowInvalid(true).setHelpText('Valitse käyttäjä. Tyhjä = kaikki käyttäjät.').build());
+  h.getRange('C4').setValue('← tyhjä = kaikki käyttäjät').setFontColor('#666666');
+  h.getRange('B5').setFormula(kaava_('=IF(OR(AND($B$2<>"",$B$2<>INT($B$2)),AND($B$3<>"",$B$3<>INT($B$3))),' +
     '"⚠ Anna iät kokonaislukuina",IF(AND($B$2<>"",$B$3<>"",$B$2>$B$3),"⚠ Ikä alkaen on suurempi kuin ikä asti",""))'))
     .setFontColor('#b00020').setFontWeight('bold');
 
   const ALA = 'IF($B$2="",0,$B$2)';
   const YLA = 'IF($B$3="",' + YLARAJA_KAAVOISSA + ',$B$3)';
-  const ha = kirjoitaLohkoA_(h, 7, ALA, YLA);
-  h.getRange('A5').setFormula(kaava_('="Rajaus: ikä "&IF(AND($B$2="",$B$3=""),"kaikki",' +
+  const KAYTTAJA = '$B$4';
+  const ha = kirjoitaLohkoA_(h, 8, ALA, YLA, KAYTTAJA);
+  h.getRange('A6').setFormula(kaava_('="Rajaus: ikä "&IF(AND($B$2="",$B$3=""),"kaikki",' +
     'IF($B$2="","enintään "&$B$3&" v.",IF($B$3="","vähintään "&$B$2&" v.",$B$2&"–"&$B$3&" v.")))' +
+    '&", käyttäjä: "&IF($B$4="","kaikki",$B$4)' +
     '&" (n = "&' + ha.nRef + '&")"')).setFontWeight('bold').setFontSize(12);
   const hb = kirjoitaLohkoB_(h, ha.loppu + 2, ha);
-  kirjoitaSuuruudet_(h, hb.loppu + 2, ALA, YLA);
+  kirjoitaSuuruudet_(h, hb.loppu + 2, ALA, YLA, KAYTTAJA);
   h.setColumnWidth(1, 230);
   for (let s = 2; s <= 10; s++) h.setColumnWidth(s, 105);
   lisaaKaavio1_(h, hb.kaavio1, 4, 12);
@@ -464,8 +514,8 @@ function valmisteleValilehti_(ss, nimi, indeksi) {
 }
 
 /** Lohko A – päätunnusluvut. Palauttaa solujen sijainnit muille lohkoille. */
-function kirjoitaLohkoA_(sh, alku, ala, yla) {
-  const ehto = ikaEhto_(ala, yla);
+function kirjoitaLohkoA_(sh, alku, ala, yla, kayttajaSolu) {
+  const ehto = ikaEhto_(ala, yla, kayttajaSolu);
   const nRef = '$B$' + alku;
   kirjoita_(sh.getRange(alku, 1, 1, 2), [['N (asiakkaita)', '=' + countifs_(ehto, [])]]).setFontWeight('bold');
 
@@ -588,10 +638,11 @@ function kirjoitaIkaryhmat_(sh, alku) {
 }
 
 /** Lohko D – suuruudet (Δ). */
-function kirjoitaSuuruudet_(sh, alku, ala, yla) {
-  const ehto = ikaEhto_(ala, yla);
+function kirjoitaSuuruudet_(sh, alku, ala, yla, kayttajaSolu) {
+  const ehto = ikaEhto_(ala, yla, kayttajaSolu);
   const B = R_.B, C = R_.C, D = R_.D, G = R_.G, H = R_.H, I = R_.I;
-  const ikaFilter = 'ISNUMBER(' + B + '),' + B + '>=' + ala + ',' + B + '<=' + yla;
+  let ikaFilter = 'ISNUMBER(' + B + '),' + B + '>=' + ala + ',' + B + '<=' + yla;
+  if (kayttajaSolu) ikaFilter += ',(' + kayttajaSolu + '="")+(' + R_.L + '=' + kayttajaSolu + ')';
   const rivi = (nimi, arvot, ehdot, filterEhto) => [
     nimi,
     '=' + countifs_(ehto, ehdot.concat([[arvot, '>0']])),
@@ -715,7 +766,7 @@ function tekstiJson_(teksti) {
 /** Valikkokomento: tarkistaa validoinnin hyväksymistapaukset. Ei kirjoita mitään. */
 function itsetesti() {
   const pohja = { ika: 34, vert_fd_nyt: 'ei', horis_fd_nyt: 'ei', vert_fd_aiemmin: 'ei',
-    horis_fd_aiemmin: 'ei', id: 'testi-12345678', versio: '1.0' };
+    horis_fd_aiemmin: 'ei', id: 'testi-12345678', versio: '1.0', kayttaja: 'Testi Käyttäjä' };
   const tapaukset = [
     ['Molemmat ei', {}, true],
     ['Vert kyllä ilman suuruutta', { vert_fd_nyt: 'kyllä' }, false],
@@ -732,7 +783,9 @@ function itsetesti() {
     ['1,2,3', { vert_fd_nyt: 'kyllä', vert_suuruus_pd: '1,2,3' }, false],
     ['abc', { vert_fd_nyt: 'kyllä', vert_suuruus_pd: 'abc' }, false],
     ['1,', { vert_fd_nyt: 'kyllä', vert_suuruus_pd: '1,' }, false],
-    ['Horis exo 2', { horis_fd_nyt: 'kyllä', horis_suuruus_pd: '2', horis_suunta: 'exo' }, true]
+    ['Horis exo 2', { horis_fd_nyt: 'kyllä', horis_suuruus_pd: '2', horis_suunta: 'exo' }, true],
+    ['Käyttäjä tyhjä', { kayttaja: '' }, false],
+    ['Käyttäjä =KAAVA()', { kayttaja: '=KAAVA()' }, false]
   ];
   const tulos = tapaukset.map(t => {
     const v = validoi_(Object.assign({}, pohja, t[1]));
@@ -741,6 +794,7 @@ function itsetesti() {
   });
   const s = laskeTilastot_(null, null);
   tulos.push('', 'Tilastot: N = ' + s.n + ', vert ' + s.vert.n + ', exo ' + s.exo.n + ', eso ' + s.eso.n);
+  tulos.push('Käyttäjät: ' + (s.kayttajat.length ? s.kayttajat.join(', ') : '–'));
   tulos.push('Token asetettu: ' + (PropertiesService.getScriptProperties().getProperty('TOKEN') ? 'kyllä' : 'EI'));
   SpreadsheetApp.getUi().alert('Itsetesti', tulos.join('\n'), SpreadsheetApp.getUi().ButtonSet.OK);
 }

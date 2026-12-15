@@ -3,7 +3,7 @@
  * Jaettu origin (tkoljonen-wq.github.io): käsitellään vain omia välimuisteja (etuliite fd-keruu-).
  */
 const CACHE_PREFIX = 'fd-keruu-';
-const CACHE_NAME = CACHE_PREFIX + 'v1';
+const CACHE_NAME = CACHE_PREFIX + 'v2';
 const ASSETS = [
   './',
   './index.html',
