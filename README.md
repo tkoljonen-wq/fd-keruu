@@ -6,7 +6,7 @@ Fiksaatiodisparaation (FD) anonyymi tiedonkeruu ja tilastot. Sovelluksella karto
 - **Monta käyttäjää**: jokainen käyttäjä kirjoittaa ensimmäisellä käyttökerralla oman nimensä. Nimi tallennetaan laitteeseen ja jokaisen rivin sarakkeeseen L `kayttaja`. Tilastoissa voi valita valikosta joko kaikkien käyttäjien yhteiset tilastot tai yhden käyttäjän tilastot. Nimen voi vaihtaa yläpalkin nimimerkistä tai Syöttö-välilehden linkistä *Vaihda käyttäjää*.
 - **Google Sheets + Apps Script** (`apps-script/Code.gs`): tallentaa rivit, laskee tilastot ja rakentaa Sheetsiin omat tilasto- ja ikähakuvälilehdet kaavioineen
 
-Suunnitelma ja päätökset löytyvät tiedostosta [SUUNNITELMA.md](SUUNNITELMA.md).
+Käyttäjän ohje (asennus, syöttö, tilastot) on tiedostossa [KAYTTOOHJE.md](KAYTTOOHJE.md). Suunnitelma ja päätökset löytyvät tiedostosta [SUUNNITELMA.md](SUUNNITELMA.md).
 
 ## Tietosuoja
 
@@ -92,4 +92,5 @@ icons/                PNG-ikonit (192, 512, maskable) + SVG
 apps-script/Code.gs   kopioidaan Sheetsin Apps Script -editoriin
 dev/                  paikallinen testipalvelin ja testit
 SUUNNITELMA.md        suunnitelma
+KAYTTOOHJE.md         käyttäjän ohje
 ```
